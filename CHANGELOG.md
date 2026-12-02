@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `rf-site-functionality/migrate-snippets` (`cutover: true`) leaving stale Code Snippets rows in persistent object caches (such as Redis / Object Cache Pro) after setting `active = 0`, which could trigger `Cannot redeclare` fatals when cutting over snippets with named functions. Deactivation now invalidates both Code Snippets 4.x version-scoped cache groups and legacy `code_snippets` entries without flushing unrelated site caches.
+
 ## [2.3.0] - 2026-12-02
 
 Site Functionality now includes safe Code Snippets migration abilities, allows static WordPress core includes in snippets, and automatically uses host-provided `private_html` directories outside the web root.

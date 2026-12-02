@@ -410,8 +410,16 @@ try {
 	mc_ability_assert( $other === file_get_contents( $dir . '/other.php' ), 'enabled other.php is untouched by overwrite' );
 	mc_ability_assert( false !== strpos( (string) file_get_contents( $dir . '/staged-dup.disabled.php' ), 'updated' ), 'disabled staged-dup.disabled.php is overwritten' );
 
-	// 5. Atomic cutover: deactivates active source rows BEFORE enabling migrated files; leaves inactive/failed rows untouched.
+	// 5. Atomic cutover: deactivates active source rows + evicts Code Snippets object cache BEFORE enabling migrated files; leaves inactive/failed rows and unrelated cache untouched.
 	unlink( $dir . '/gf-media-upload.disabled.php' );
+	$cs_cache_key_active = "active_snippets_global_single-use_front-end_{$tmp_table}";
+	$cs_cache_key_all    = "all_snippets_{$tmp_table}";
+	wp_cache_set( $cs_cache_key_active, array( 'stale-row' ), 'code_snippets' );
+	wp_cache_set( $cs_cache_key_all, array( 'stale-all' ), 'code_snippets' );
+	wp_cache_set( 'unrelated_sentinel_key', 'stay-warm', 'rf_unrelated_group' );
+	if ( defined( '\\Code_Snippets\\CACHE_GROUP' ) ) {
+		wp_cache_set( $cs_cache_key_active, array( 'stale-versioned-row' ), constant( '\\Code_Snippets\\CACHE_GROUP' ) );
+	}
 	$cutover_res = wp_get_ability( 'rf-site-functionality/migrate-snippets' )->execute(
 		array(
 			'dry_run'     => false,
@@ -427,6 +435,11 @@ try {
 	$eval_active_db = (int) $wpdb->get_var( $wpdb->prepare( "SELECT active FROM `{$tmp_table}` WHERE id = %d", $seed_ids['Broken Eval Snippet'] ) );
 	mc_ability_assert( 0 === $gf_active_db, 'cutover flips migrated active source row to active = 0' );
 	mc_ability_assert( 1 === $eval_active_db, 'cutover leaves lint-failing source row untouched' );
+	mc_ability_assert( false === wp_cache_get( $cs_cache_key_active, 'code_snippets' ) && false === wp_cache_get( $cs_cache_key_all, 'code_snippets' ), 'cutover evicts Code Snippets object cache entries' );
+	if ( defined( '\\Code_Snippets\\CACHE_GROUP' ) ) {
+		mc_ability_assert( false === wp_cache_get( $cs_cache_key_active, constant( '\\Code_Snippets\\CACHE_GROUP' ) ), 'cutover evicts version-scoped Code Snippets cache group' );
+	}
+	mc_ability_assert( 'stay-warm' === wp_cache_get( 'unrelated_sentinel_key', 'rf_unrelated_group' ), 'cutover preserves unrelated object cache groups' );
 
 	// 6. Rollback safety: if source deactivation fails, migrated file stays disabled (never dual-active).
 	$failing_adapter = new class() implements Rf_Site_Functionality_Migration_Source {

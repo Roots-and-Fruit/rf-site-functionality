@@ -159,15 +159,70 @@ class Rf_Site_Functionality_Code_Snippets_Source implements Rf_Site_Functionalit
 		if ( $id <= 0 || ! $db || ! $this->is_available() ) {
 			return false;
 		}
+		$table = $this->table_name();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$updated = $db->update(
-			$this->table_name(),
+			$table,
 			array( 'active' => 0 ),
 			array( 'id' => $id ),
 			array( '%d' ),
 			array( '%d' )
 		);
-		return false !== $updated;
+		if ( false === $updated ) {
+			return false;
+		}
+		$this->evict_cache( $table );
+		return true;
+	}
+
+	/**
+	 * Invalidate Code Snippets object-cache entries for a snippets table.
+	 *
+	 * Code Snippets 4.x uses a version-scoped cache group (`Code_Snippets\CACHE_GROUP`,
+	 * e.g. `code_snippets_4.1.0`) while older 3.x releases use `code_snippets`.
+	 * Persistent Redis/Memcached drop-ins keep serving cached active rows until these
+	 * entries are evicted, which can trigger duplicate-function fatals during cutover.
+	 *
+	 * Never calls global wp_cache_flush().
+	 *
+	 * @since 2.3.1
+	 * @param string $table Snippets table name.
+	 * @return void
+	 */
+	private function evict_cache( $table ) {
+		if ( function_exists( '\\Code_Snippets\\clean_snippets_cache' ) ) {
+			\Code_Snippets\clean_snippets_cache( $table );
+		}
+
+		$groups = array( 'code_snippets' );
+		if ( defined( '\\Code_Snippets\\CACHE_GROUP' ) ) {
+			$cs_group = (string) constant( '\\Code_Snippets\\CACHE_GROUP' );
+			if ( '' !== $cs_group && ! in_array( $cs_group, $groups, true ) ) {
+				$groups[] = $cs_group;
+			}
+		}
+
+		$supports_group_flush = function_exists( 'wp_cache_flush_group' )
+			&& ( ! function_exists( 'wp_cache_supports' ) || wp_cache_supports( 'flush_group' ) );
+
+		$keys = array(
+			"all_snippets_{$table}",
+			"all_snippet_tags_{$table}",
+			"active_snippets_global_single-use_front-end_{$table}",
+			"active_snippets_global_single-use_admin_{$table}",
+			"active_snippets_head-content_body-content_footer-content_{$table}",
+		);
+
+		foreach ( $groups as $group ) {
+			if ( $supports_group_flush ) {
+				wp_cache_flush_group( $group );
+			}
+			if ( function_exists( 'wp_cache_delete' ) ) {
+				foreach ( $keys as $key ) {
+					wp_cache_delete( $key, $group );
+				}
+			}
+		}
 	}
 
 	/**
