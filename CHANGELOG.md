@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-02
+
+Hardens Code Snippets cutover for Redis-backed object caches, preserves group-writable file permissions on dual-user hosts, and adds Git Updater headers for automatic GitHub release updates.
+
 ### Added
 
 - Added `GitHub Plugin URI`, `Primary Branch`, and `Release Asset` headers to `rf-site-functionality.php` so sites running Git Updater automatically detect and install future GitHub release `.zip` assets.
@@ -114,7 +118,8 @@ Snippets are no longer published from `wp-content/mc-snippets`.
 
 - Unconditional snippets load when plugin files are already available, and before the theme.
 
-[Unreleased]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.0.0...v2.1.0
