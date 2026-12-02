@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Two new WordPress Abilities (exposed to MCP and kept off the public REST API) for migrating off the Code Snippets plugin: `rf-site-functionality/inspect-migration-source` previews active snippets with mapped headers, PHP lint results, filename conflict checks, and duplicate-function warnings without modifying files or the database, and `rf-site-functionality/migrate-snippets` defaults to `dry_run: true`, stages passing snippets as `.disabled.php` files with `Migrated-From` headers, and supports optional cutover that deactivates each migrated Code Snippets row before enabling the new file.
+
 ### Changed
 
 - Snippets can now use static `require_once` and `include_once` statements targeting WordPress core helper files under `ABSPATH . 'wp-admin/includes/...'`, `ABSPATH . 'wp-includes/...'`, or `ABSPATH . WPINC . '/...'` (with or without parentheses). Plain `include`/`require`, dynamic paths, `..` traversal, and non-core paths remain blocked.
