@@ -103,6 +103,8 @@ class Rf_Site_Functionality_Abilities {
 		self::register_create();
 		self::register_update();
 		self::register_delete();
+		self::register_inspect_migration_source();
+		self::register_migrate_snippets();
 	}
 
 	/**
@@ -282,6 +284,55 @@ class Rf_Site_Functionality_Abilities {
 	}
 
 	/**
+	 * @since 2.3.0
+	 * @param mixed $input Ability input.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public static function execute_inspect_migration_source( $input = null ) {
+		$args        = self::args( $input );
+		$source      = isset( $args['source'] ) && is_string( $args['source'] ) && '' !== trim( $args['source'] ) ? trim( $args['source'] ) : 'code-snippets';
+		$active_only = array_key_exists( 'active_only', $args ) ? (bool) $args['active_only'] : true;
+		$snippet_ids = isset( $args['snippet_ids'] ) && is_array( $args['snippet_ids'] ) ? $args['snippet_ids'] : array();
+
+		return self::migrator()->inspect(
+			$source,
+			array(
+				'active_only' => $active_only,
+				'snippet_ids' => $snippet_ids,
+			)
+		);
+	}
+
+	/**
+	 * @since 2.3.0
+	 * @param mixed $input Ability input.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public static function execute_migrate_snippets( $input = null ) {
+		$args        = self::args( $input );
+		$source      = isset( $args['source'] ) && is_string( $args['source'] ) && '' !== trim( $args['source'] ) ? trim( $args['source'] ) : 'code-snippets';
+		$active_only = array_key_exists( 'active_only', $args ) ? (bool) $args['active_only'] : true;
+		$snippet_ids = isset( $args['snippet_ids'] ) && is_array( $args['snippet_ids'] ) ? $args['snippet_ids'] : array();
+		$dry_run     = array_key_exists( 'dry_run', $args ) ? (bool) $args['dry_run'] : true;
+		$on_conflict = isset( $args['on_conflict'] ) && is_string( $args['on_conflict'] ) && '' !== $args['on_conflict'] ? $args['on_conflict'] : 'skip';
+		$cutover     = array_key_exists( 'cutover', $args ) ? (bool) $args['cutover'] : false;
+
+		return self::migrator()->migrate(
+			$source,
+			array(
+				'active_only' => $active_only,
+				'snippet_ids' => $snippet_ids,
+				'dry_run'     => $dry_run,
+				'on_conflict' => $on_conflict,
+				'cutover'     => $cutover,
+			),
+			static function ( $filename ) {
+				self::changed( 'rf-site-functionality/migrate-snippets', $filename );
+			}
+		);
+	}
+
+	/**
 	 * Snippet store for ability calls.
 	 *
 	 * @since 1.2.0
@@ -300,6 +351,17 @@ class Rf_Site_Functionality_Abilities {
 			return $store;
 		}
 		return new Rf_Site_Functionality_Snippet_Store();
+	}
+
+	/**
+	 * Migrator instance backed by the active snippet store.
+	 *
+	 * @since 2.3.0
+	 * @return Rf_Site_Functionality_Migrator
+	 */
+	private static function migrator() {
+		require_once __DIR__ . '/migrations/class-rf-site-functionality-migrator.php';
+		return new Rf_Site_Functionality_Migrator( self::store() );
 	}
 
 	/**
@@ -462,6 +524,203 @@ class Rf_Site_Functionality_Abilities {
 				'meta'                => self::meta( false, true, false ),
 				'permission_callback' => array( __CLASS__, 'can_delete' ),
 				'execute_callback'    => array( __CLASS__, 'execute_delete' ),
+			)
+		);
+	}
+
+	/**
+	 * @since 2.3.0
+	 * @return void
+	 */
+	private static function register_inspect_migration_source() {
+		wp_register_ability(
+			'rf-site-functionality/inspect-migration-source',
+			array(
+				'label'               => __( 'Inspect migration source', 'rf-site-functionality' ),
+				'description'         => __( 'Previews snippets from a supported source plugin with mapped headers, PHP lint results, filename conflict checks, and warnings without writing files or modifying the database.', 'rf-site-functionality' ),
+				'category'            => 'rf-site-functionality',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'default'    => array(),
+					'properties' => array(
+						'source'      => array(
+							'type'        => 'string',
+							'default'     => 'code-snippets',
+							'description' => __( 'Migration source slug (default: code-snippets).', 'rf-site-functionality' ),
+						),
+						'active_only' => array(
+							'type'        => 'boolean',
+							'default'     => true,
+							'description' => __( 'Limit inspection to active source snippets.', 'rf-site-functionality' ),
+						),
+						'snippet_ids' => array(
+							'type'        => 'array',
+							'items'       => array( 'type' => 'integer' ),
+							'description' => __( 'Optional list of source snippet IDs to inspect.', 'rf-site-functionality' ),
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'source'    => array( 'type' => 'string' ),
+						'label'     => array( 'type' => 'string' ),
+						'available' => array( 'type' => 'boolean' ),
+						'counts'    => array(
+							'type'       => 'object',
+							'properties' => array(
+								'total'       => array( 'type' => 'integer' ),
+								'active'      => array( 'type' => 'integer' ),
+								'ready'       => array( 'type' => 'integer' ),
+								'blocked'     => array( 'type' => 'integer' ),
+								'unsupported' => array( 'type' => 'integer' ),
+								'conflicts'   => array( 'type' => 'integer' ),
+							),
+						),
+						'snippets'  => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'source_id'          => array( 'type' => 'integer' ),
+									'name'               => array( 'type' => 'string' ),
+									'active'             => array( 'type' => 'boolean' ),
+									'source_scope'       => array( 'type' => 'string' ),
+									'target_filename'    => array( 'type' => 'string' ),
+									'conflict'           => array( 'type' => 'boolean' ),
+									'existing_status'    => array( 'type' => 'string' ),
+									'mapped_header'      => array(
+										'type'       => 'object',
+										'properties' => array(
+											'run_context' => array( 'type' => 'string' ),
+											'priority'    => array( 'type' => 'integer' ),
+											'type'        => array( 'type' => 'string' ),
+											'hook'        => array( 'type' => 'string' ),
+											'tags'        => array( 'type' => 'string' ),
+										),
+									),
+									'lint_status'        => array(
+										'type' => 'string',
+										'enum' => array( 'pass', 'fail', 'skipped' ),
+									),
+									'lint_error'         => array( 'type' => 'string' ),
+									'warnings'           => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'declared_functions' => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'action'             => array(
+										'type' => 'string',
+										'enum' => array( 'migrate', 'skip_unsupported', 'skip_lint', 'conflict' ),
+									),
+								),
+							),
+						),
+					),
+				),
+				'meta'                => self::meta( true, false, true ),
+				'permission_callback' => array( __CLASS__, 'can_read' ),
+				'execute_callback'    => array( __CLASS__, 'execute_inspect_migration_source' ),
+			)
+		);
+	}
+
+	/**
+	 * @since 2.3.0
+	 * @return void
+	 */
+	private static function register_migrate_snippets() {
+		wp_register_ability(
+			'rf-site-functionality/migrate-snippets',
+			array(
+				'label'               => __( 'Migrate snippets', 'rf-site-functionality' ),
+				'description'         => __( 'Migrates snippets from a supported source plugin into Site Functionality files. Defaults to dry_run: true and stages written files as disabled unless cutover: true is explicitly requested.', 'rf-site-functionality' ),
+				'category'            => 'rf-site-functionality',
+				'input_schema'        => array(
+					'type'       => 'object',
+					'default'    => array(),
+					'properties' => array(
+						'source'      => array(
+							'type'        => 'string',
+							'default'     => 'code-snippets',
+							'description' => __( 'Migration source slug (default: code-snippets).', 'rf-site-functionality' ),
+						),
+						'active_only' => array(
+							'type'        => 'boolean',
+							'default'     => true,
+							'description' => __( 'Limit migration to active source snippets.', 'rf-site-functionality' ),
+						),
+						'snippet_ids' => array(
+							'type'        => 'array',
+							'items'       => array( 'type' => 'integer' ),
+							'description' => __( 'Optional list of source snippet IDs to migrate.', 'rf-site-functionality' ),
+						),
+						'dry_run'     => array(
+							'type'        => 'boolean',
+							'default'     => true,
+							'description' => __( 'When true (default), previews actions without writing files or modifying source rows.', 'rf-site-functionality' ),
+						),
+						'on_conflict' => array(
+							'type'        => 'string',
+							'enum'        => array( 'skip', 'rename', 'overwrite' ),
+							'default'     => 'skip',
+							'description' => __( 'How to handle existing target filenames: skip (default), rename, or overwrite (disabled targets only).', 'rf-site-functionality' ),
+						),
+						'cutover'     => array(
+							'type'        => 'boolean',
+							'default'     => false,
+							'description' => __( 'When true (with dry_run: false), deactivates each migrated active source row before enabling its new snippet file.', 'rf-site-functionality' ),
+						),
+					),
+				),
+				'output_schema'       => array(
+					'type'       => 'object',
+					'properties' => array(
+						'source'      => array( 'type' => 'string' ),
+						'dry_run'     => array( 'type' => 'boolean' ),
+						'cutover'     => array( 'type' => 'boolean' ),
+						'on_conflict' => array( 'type' => 'string' ),
+						'summary'     => array(
+							'type'       => 'object',
+							'properties' => array(
+								'total'              => array( 'type' => 'integer' ),
+								'migrated'           => array( 'type' => 'integer' ),
+								'enabled'            => array( 'type' => 'integer' ),
+								'source_deactivated' => array( 'type' => 'integer' ),
+								'skipped'            => array( 'type' => 'integer' ),
+								'errors'             => array( 'type' => 'integer' ),
+							),
+						),
+						'results'     => array(
+							'type'  => 'array',
+							'items' => array(
+								'type'       => 'object',
+								'properties' => array(
+									'source_id'          => array( 'type' => 'integer' ),
+									'name'               => array( 'type' => 'string' ),
+									'target_filename'    => array( 'type' => 'string' ),
+									'outcome'            => array( 'type' => 'string' ),
+									'status'             => array(
+										'type' => 'string',
+										'enum' => array( 'none', 'disabled', 'enabled' ),
+									),
+									'source_deactivated' => array( 'type' => 'boolean' ),
+									'warnings'           => array(
+										'type'  => 'array',
+										'items' => array( 'type' => 'string' ),
+									),
+									'error'              => array( 'type' => 'string' ),
+								),
+							),
+						),
+					),
+				),
+				'meta'                => self::meta( false, true, false ),
+				'permission_callback' => array( __CLASS__, 'can_edit' ),
+				'execute_callback'    => array( __CLASS__, 'execute_migrate_snippets' ),
 			)
 		);
 	}

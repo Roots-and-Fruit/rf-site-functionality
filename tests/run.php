@@ -928,6 +928,141 @@ function mc_run_phase9() {
 	fwrite( STDOUT, "phase 9 ok\n" );
 }
 
+/**
+ * Phase 10: host private_html outside-web-root detection and safe fallback adoption.
+ *
+ * @return void
+ */
+function mc_run_phase10() {
+	global $failed, $plugin_dir;
+
+	require_once $plugin_dir . '/includes/storage-resolver.php';
+
+	$base = sys_get_temp_dir() . '/rf-site-functionality-phase10-' . getmypid();
+	mc_rrmdir( $base );
+
+	// 1. Existing writable private_html is chosen when sibling cannot be used, and adopts both 2.1.0 flat and 2.2.0 32-hex fallback files.
+	$cw_parent  = $base . '/CloudwaysApp';
+	$cw_abs     = $cw_parent . '/public_html';
+	$cw_priv    = $cw_parent . '/private_html';
+	$cw_content = $cw_abs . '/wp-content';
+	$cw_tmp     = $base . '/tmp';
+	mkdir( $cw_content, 0755, true );
+	mkdir( $cw_priv, 0775, true );
+	mkdir( $cw_tmp, 0755, true );
+
+	$fb_base = $cw_content . '/rf-snippets';
+	$fb_sub  = $fb_base . '/0123456789abcdef0123456789abcdef';
+	mkdir( $fb_sub, 0755, true );
+	file_put_contents( $fb_base . '/index.php', "<?php\n// silence\n" );
+	file_put_contents( $fb_base . '/.htaccess', "Require all denied\n" );
+	file_put_contents( $fb_base . '/web.config', "<configuration />\n" );
+	file_put_contents( $fb_base . '/rf-lockdown-probe.php', "<?php\nexit;\n" );
+	file_put_contents( $fb_base . '/legacy-flat.php', "<?php\n// flat snippet\n" );
+	file_put_contents( $fb_sub . '/index.php', "<?php\n// silence\n" );
+	file_put_contents( $fb_sub . '/.htaccess', "Require all denied\n" );
+	file_put_contents( $fb_sub . '/from-sub.php', "<?php\n// sub snippet\n" );
+	file_put_contents( $fb_sub . '/off-sub.disabled.php', "<?php\n// disabled snippet\n" );
+	file_put_contents( $fb_sub . '/safe-mode-key.php', "<?php\nexit;\n// key123\n" );
+
+	$resolved = rf_site_functionality_resolve_storage(
+		array(
+			'abspath'        => $cw_abs,
+			'wp_content_dir' => $cw_content,
+			'open_basedir'   => $cw_abs . PATH_SEPARATOR . $cw_priv . PATH_SEPARATOR . $cw_tmp,
+			'temp_dir'       => $cw_tmp,
+		)
+	);
+	$expected_priv = rf_site_functionality_private_html_snippets_dir( $cw_abs );
+	mc_assert( 'outside_root' === $resolved['tier'], 'private_html resolves as outside_root' );
+	mc_assert( false === $resolved['inside_web_root'], 'private_html is marked outside web root' );
+	mc_assert( true === $resolved['writable'], 'private_html is marked writable' );
+	mc_assert( '' === $resolved['fallback_reason'], 'private_html has empty fallback_reason' );
+	mc_assert( realpath( $expected_priv ) === realpath( $resolved['dir'] ), 'resolved dir matches private_html/mc-snippets-<hash>' );
+	mc_assert( "<?php\n// flat snippet\n" === file_get_contents( $resolved['dir'] . '/legacy-flat.php' ), 'flat 2.1.0 snippet adopted into private_html' );
+	mc_assert( "<?php\n// sub snippet\n" === file_get_contents( $resolved['dir'] . '/from-sub.php' ), '32-hex 2.2.0 snippet adopted into private_html' );
+	mc_assert( "<?php\n// disabled snippet\n" === file_get_contents( $resolved['dir'] . '/off-sub.disabled.php' ), 'disabled snippet adopted into private_html' );
+	mc_assert( "<?php\nexit;\n// key123\n" === file_get_contents( $resolved['dir'] . '/safe-mode-key.php' ), 'safe-mode key adopted into private_html' );
+	mc_assert( ! is_file( $resolved['dir'] . '/.htaccess' ) && ! is_file( $resolved['dir'] . '/web.config' ) && ! is_file( $resolved['dir'] . '/rf-lockdown-probe.php' ), 'web-root lockdown files are not copied into private_html' );
+	mc_assert( ! is_dir( $fb_base ), 'empty wp-content/rf-snippets fallback folder is cleaned up after adoption' );
+
+	// 2. Missing private_html is NOT created and falls back to wp-content/rf-snippets/<32-hex>/.
+	$no_priv_parent  = $base . '/NoPrivateHtml';
+	$no_priv_abs     = $no_priv_parent . '/public_html';
+	$no_priv_content = $no_priv_abs . '/wp-content';
+	$no_priv_dir     = $no_priv_parent . '/private_html';
+	mkdir( $no_priv_content, 0755, true );
+	$no_priv = rf_site_functionality_resolve_storage(
+		array(
+			'abspath'        => $no_priv_abs,
+			'wp_content_dir' => $no_priv_content,
+			'open_basedir'   => $no_priv_abs . PATH_SEPARATOR . $no_priv_dir,
+			'temp_dir'       => $cw_tmp,
+		)
+	);
+	mc_assert( 'wp_content' === $no_priv['tier'], 'missing private_html falls back to wp_content' );
+	mc_assert( ! is_dir( $no_priv_dir ), 'missing private_html directory is never created' );
+
+	// 3. open_basedir blocking private_html falls back cleanly to wp_content.
+	$blocked_parent  = $base . '/BlockedPrivateHtml';
+	$blocked_abs     = $blocked_parent . '/public_html';
+	$blocked_priv    = $blocked_parent . '/private_html';
+	$blocked_content = $blocked_abs . '/wp-content';
+	mkdir( $blocked_content, 0755, true );
+	mkdir( $blocked_priv, 0775, true );
+	$blocked = rf_site_functionality_resolve_storage(
+		array(
+			'abspath'        => $blocked_abs,
+			'wp_content_dir' => $blocked_content,
+			'open_basedir'   => $blocked_abs,
+			'temp_dir'       => $cw_tmp,
+		)
+	);
+	mc_assert( 'wp_content' === $blocked['tier'], 'open_basedir blocking private_html falls back to wp_content' );
+	mc_assert( 'open_basedir' === $blocked['fallback_reason'], 'blocked private_html reports open_basedir' );
+	mc_assert( ! is_dir( rf_site_functionality_private_html_snippets_dir( $blocked_abs ) ), 'blocked private_html subdir is not created' );
+
+	// 4. Explicit custom_dir still overrides private_html.
+	$custom_dir = $base . '/custom-wins';
+	mkdir( $custom_dir, 0755, true );
+	$custom = rf_site_functionality_resolve_storage(
+		array(
+			'abspath'        => $cw_abs,
+			'wp_content_dir' => $cw_content,
+			'open_basedir'   => $cw_abs . PATH_SEPARATOR . $cw_priv . PATH_SEPARATOR . $custom_dir,
+			'custom_dir'     => $custom_dir,
+		)
+	);
+	mc_assert( 'custom' === $custom['tier'] && $custom_dir === $custom['dir'], 'custom_dir takes precedence over private_html' );
+
+	// 5. Adoption conflict keeps populated wp-content/rf-snippets active instead of stranding or overwriting snippets.
+	$conf_parent  = $base . '/ConflictApp';
+	$conf_abs     = $conf_parent . '/public_html';
+	$conf_priv    = $conf_parent . '/private_html';
+	$conf_content = $conf_abs . '/wp-content';
+	mkdir( $conf_content . '/rf-snippets/fedcba9876543210fedcba9876543210', 0755, true );
+	mkdir( rf_site_functionality_private_html_snippets_dir( $conf_abs ), 0775, true );
+	file_put_contents( $conf_content . '/rf-snippets/fedcba9876543210fedcba9876543210/dup.php', "<?php\n// old\n" );
+	file_put_contents( rf_site_functionality_private_html_snippets_dir( $conf_abs ) . '/dup.php', "<?php\n// newer-longer-content\n" );
+	$conf_res = rf_site_functionality_resolve_storage(
+		array(
+			'abspath'        => $conf_abs,
+			'wp_content_dir' => $conf_content,
+			'open_basedir'   => $conf_abs . PATH_SEPARATOR . $conf_priv,
+			'temp_dir'       => $cw_tmp,
+		)
+	);
+	mc_assert( 'wp_content' === $conf_res['tier'], 'adoption conflict falls back to populated wp_content instead of stranding snippets' );
+	mc_assert( "<?php\n// old\n" === file_get_contents( $conf_content . '/rf-snippets/fedcba9876543210fedcba9876543210/dup.php' ), 'conflicting source snippet is preserved intact' );
+	mc_assert( "<?php\n// newer-longer-content\n" === file_get_contents( rf_site_functionality_private_html_snippets_dir( $conf_abs ) . '/dup.php' ), 'conflicting destination snippet is not overwritten' );
+
+	mc_rrmdir( $base );
+	if ( $failed > 0 ) {
+		fwrite( STDERR, "{$failed} assertion(s) failed\n" );
+		exit( 1 );
+	}
+	fwrite( STDOUT, "phase 10 ok\n" );
+}
 if ( '1' === $phase ) {
 	mc_run_phase1();
 } elseif ( '2' === $phase ) {
@@ -946,6 +1081,8 @@ if ( '1' === $phase ) {
 	mc_run_phase8();
 } elseif ( '9' === $phase ) {
 	mc_run_phase9();
+} elseif ( '10' === $phase ) {
+	mc_run_phase10();
 } else {
 	fwrite( STDERR, "Unknown phase: {$phase}\n" );
 	exit( 1 );

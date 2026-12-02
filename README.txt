@@ -4,7 +4,7 @@ Donate link: https://www.mattcromwell.com/
 Tags: snippets, code, php
 Requires at least: 6.0
 Tested up to: 7.1
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -21,6 +21,20 @@ Site Functionality keeps small pieces of PHP as files beside WordPress. Snippets
 2. Activate Site Functionality from the Plugins screen.
 
 == Changelog ==
+
+= 2.3.0 =
+Released 2026-12-02.
+
+Site Functionality now includes safe Code Snippets migration abilities, allows static WordPress core includes in snippets, and automatically uses host-provided `private_html` directories outside the web root.
+
+**Added**
+
+* Two new WordPress Abilities (exposed to MCP and kept off the public REST API) for migrating off the Code Snippets plugin: `rf-site-functionality/inspect-migration-source` previews active snippets with mapped headers, PHP lint results, filename conflict checks, and duplicate-function warnings without modifying files or the database, and `rf-site-functionality/migrate-snippets` defaults to `dry_run: true`, stages passing snippets as `.disabled.php` files with `Migrated-From` headers, and supports optional cutover that deactivates each migrated Code Snippets row before enabling the new file.
+
+**Changed**
+
+* Snippets can now use static `require_once` and `include_once` statements targeting WordPress core helper files under `ABSPATH . 'wp-admin/includes/...'`, `ABSPATH . 'wp-includes/...'`, or `ABSPATH . WPINC . '/...'` (with or without parentheses). Plain `include`/`require`, dynamic paths, `..` traversal, and non-core paths remain blocked.
+* On hosts that provide a writable `private_html` folder next to `public_html` (such as Cloudways) where the parent directory is not writable, Site Functionality now automatically stores snippets in `private_html/mc-snippets-<hash>` outside the web root instead of falling back to `wp-content/rf-snippets/`. Any snippets already in `wp-content/rf-snippets/` are moved forward automatically without losing files, and newly created directories preserve group-writable permissions (`0775`) when their parent directory is group-writable.
 
 = 2.2.0 =
 Released 2026-11-23.
