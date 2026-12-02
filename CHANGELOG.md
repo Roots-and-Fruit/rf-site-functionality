@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+Site Functionality now includes safe Code Snippets migration abilities, allows static WordPress core includes in snippets, and automatically uses host-provided `private_html` directories outside the web root.
+
 ### Added
 
 - Two new WordPress Abilities (exposed to MCP and kept off the public REST API) for migrating off the Code Snippets plugin: `rf-site-functionality/inspect-migration-source` previews active snippets with mapped headers, PHP lint results, filename conflict checks, and duplicate-function warnings without modifying files or the database, and `rf-site-functionality/migrate-snippets` defaults to `dry_run: true`, stages passing snippets as `.disabled.php` files with `Migrated-From` headers, and supports optional cutover that deactivates each migrated Code Snippets row before enabling the new file.
@@ -98,7 +102,8 @@ Snippets are no longer published from `wp-content/mc-snippets`.
 
 - Unconditional snippets load when plugin files are already available, and before the theme.
 
-[Unreleased]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Roots-and-Fruit/rf-site-functionality/compare/v1.2.2...v2.0.0
