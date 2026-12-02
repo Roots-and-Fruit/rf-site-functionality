@@ -59,20 +59,55 @@ class Rf_Site_Functionality_Snippet_Store {
 	 * @param string $dir Target directory.
 	 * @return bool
 	 */
+	/**
+	 * Match group-write permission on a written file when its directory is group-writable.
+	 *
+	 * On dual-user managed hosts (such as Cloudways, where SSH/WP-CLI and PHP-FPM run as
+	 * different users sharing the www-data group), files written under a 0022 umask land as
+	 * 0644 and cannot be edited by the other user. When the containing directory has
+	 * group-write (0020), ensure the file also has group-write (0664 under 0022).
+	 * Never sets world-writable bits and is a no-op on Windows.
+	 *
+	 * @since 2.3.1
+	 * @param string $path Absolute path to a file inside a snippet directory.
+	 * @return void
+	 */
+	public static function sync_file_perms( $path ) {
+		if ( '/' !== DIRECTORY_SEPARATOR || ! is_string( $path ) || '' === $path ) {
+			return;
+		}
+		if ( ! function_exists( 'fileperms' ) || ! function_exists( 'chmod' ) || ! is_file( $path ) ) {
+			return;
+		}
+		$dir = dirname( $path );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$dir_perms = @fileperms( $dir );
+		if ( false === $dir_perms || 0 === ( $dir_perms & 0020 ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$file_perms = @fileperms( $path );
+		if ( false === $file_perms || 0 !== ( $file_perms & 0020 ) ) {
+			return;
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		@chmod( $path, ( $file_perms & 0777 ) | 0020 );
+	}
+
 	public static function write_lockdown_files( $dir ) {
 		$dir = rtrim( (string) $dir, '/\\' );
 		if ( '' === $dir || ! is_dir( $dir ) || ! is_writable( $dir ) ) {
 			return false;
 		}
 		$index = $dir . '/index.php';
-		if ( ! is_file( $index ) ) {
-			file_put_contents( $index, "<?php\n// Silence is golden.\n" );
+		if ( ! is_file( $index ) && false !== file_put_contents( $index, "<?php\n// Silence is golden.\n" ) ) {
+			self::sync_file_perms( $index );
 		}
 		$htaccess         = $dir . '/.htaccess';
 		$legacy_htaccess  = "<Files \"*\">\nRequire all denied\n</Files>\n";
 		$desired_htaccess = "Options -Indexes\n<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n\tOrder allow,deny\n\tDeny from all\n</IfModule>\n";
-		if ( ! is_file( $htaccess ) || $legacy_htaccess === file_get_contents( $htaccess ) ) {
-			file_put_contents( $htaccess, $desired_htaccess );
+		if ( ( ! is_file( $htaccess ) || $legacy_htaccess === file_get_contents( $htaccess ) ) && false !== file_put_contents( $htaccess, $desired_htaccess ) ) {
+			self::sync_file_perms( $htaccess );
 		}
 		$web_config = $dir . '/web.config';
 		if ( ! is_file( $web_config ) ) {
@@ -84,7 +119,9 @@ class Rf_Site_Functionality_Snippet_Store {
 				. "\t\t</authorization>\n"
 				. "\t</system.webServer>\n"
 				. "</configuration>\n";
-			file_put_contents( $web_config, $iis );
+			if ( false !== file_put_contents( $web_config, $iis ) ) {
+				self::sync_file_perms( $web_config );
+			}
 		}
 		return true;
 	}
@@ -98,9 +135,27 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( '' === $this->dir ) {
 			return false;
 		}
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-		if ( ! is_dir( $this->dir ) && ! @mkdir( $this->dir, 0755, true ) ) {
-			return false;
+		if ( ! is_dir( $this->dir ) ) {
+			$mode = 0755;
+			if ( '/' === DIRECTORY_SEPARATOR && function_exists( 'fileperms' ) ) {
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$parent_perms = @fileperms( dirname( $this->dir ) );
+				if ( false !== $parent_perms && 0 !== ( $parent_perms & 0020 ) ) {
+					$mode = 0775;
+				}
+			}
+			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( ! @mkdir( $this->dir, $mode, true ) ) {
+				return false;
+			}
+			if ( 0775 === $mode && function_exists( 'chmod' ) && function_exists( 'fileperms' ) ) {
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				$actual_perms = @fileperms( $this->dir );
+				if ( false !== $actual_perms && 0 === ( $actual_perms & 0020 ) ) {
+					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+					@chmod( $this->dir, ( $actual_perms & 0777 ) | 0020 );
+				}
+			}
 		}
 		if ( ! is_writable( $this->dir ) ) {
 			return false;
@@ -191,9 +246,12 @@ class Rf_Site_Functionality_Snippet_Store {
 			$key = bin2hex( random_bytes( 16 ) );
 		}
 		$payload = "<?php\nexit;\n// " . $key . "\n";
-		if ( false !== file_put_contents( $path, $payload ) && is_file( $legacy ) ) {
-			// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			@unlink( $legacy );
+		if ( false !== file_put_contents( $path, $payload ) ) {
+			self::sync_file_perms( $path );
+			if ( is_file( $legacy ) ) {
+				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+				@unlink( $legacy );
+			}
 		}
 		return $key;
 	}
@@ -216,7 +274,11 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( '' === $key || ! is_string( $secret ) || ! hash_equals( $key, $secret ) ) {
 			return false;
 		}
-		return false !== file_put_contents( $this->flag_path(), "<?php\nexit;\n" );
+		if ( false === file_put_contents( $this->flag_path(), "<?php\nexit;\n" ) ) {
+			return false;
+		}
+		self::sync_file_perms( $this->flag_path() );
+		return true;
 	}
 
 	/**
@@ -369,7 +431,11 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( is_file( $path ) ) {
 			return true;
 		}
-		return false !== file_put_contents( $path, "<?php\nexit;\n" );
+		if ( false === file_put_contents( $path, "<?php\nexit;\n" ) ) {
+			return false;
+		}
+		self::sync_file_perms( $path );
+		return true;
 	}
 
 	/**
@@ -496,8 +562,8 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( is_string( $source ) ) {
 			require_once __DIR__ . '/class-rf-site-functionality-snippet-meta.php';
 			$guarded = Rf_Site_Functionality_Snippet_Meta::ensure_guard( $source );
-			if ( $guarded !== $source ) {
-				file_put_contents( $paths['disabled'], $guarded );
+			if ( $guarded !== $source && false !== file_put_contents( $paths['disabled'], $guarded ) ) {
+				self::sync_file_perms( $paths['disabled'] );
 			}
 		}
 		return rename( $paths['disabled'], $paths['enabled'] );
@@ -543,7 +609,9 @@ class Rf_Site_Functionality_Snippet_Store {
 		$stem     = substr( $path, 0, -4 );
 		$note     = $stem . '.error.php';
 		$clean    = str_replace( array( "\r", "\n" ), ' ', (string) $message );
-		file_put_contents( $note, "<?php\nexit;\n// " . $clean . ' on line ' . (int) $line . "\n" );
+		if ( false !== file_put_contents( $note, "<?php\nexit;\n// " . $clean . ' on line ' . (int) $line . "\n" ) ) {
+			self::sync_file_perms( $note );
+		}
 		$disabled = $stem . '.disabled.php';
 		if ( is_file( $disabled ) ) {
 			return true;
@@ -575,8 +643,8 @@ class Rf_Site_Functionality_Snippet_Store {
 				continue;
 			}
 			if ( 'snippets-disabled' === $name ) {
-				if ( ! is_file( $this->flag_path() ) ) {
-					file_put_contents( $this->flag_path(), "<?php\nexit;\n" );
+				if ( ! is_file( $this->flag_path() ) && false !== file_put_contents( $this->flag_path(), "<?php\nexit;\n" ) ) {
+					self::sync_file_perms( $this->flag_path() );
 				}
 				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 				@unlink( $path );
@@ -595,6 +663,7 @@ class Rf_Site_Functionality_Snippet_Store {
 				$raw   = trim( (string) file_get_contents( $path ) );
 				$clean = str_replace( array( "\r", "\n" ), ' ', $raw );
 				if ( false !== file_put_contents( $target, "<?php\nexit;\n// " . $clean . "\n" ) ) {
+					self::sync_file_perms( $target );
 					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 					@unlink( $path );
 					++$migrated;
@@ -605,6 +674,7 @@ class Rf_Site_Functionality_Snippet_Store {
 			if ( is_string( $source ) ) {
 				$guarded = Rf_Site_Functionality_Snippet_Meta::ensure_guard( $source );
 				if ( false !== file_put_contents( $target, $guarded ) ) {
+					self::sync_file_perms( $target );
 					// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 					@unlink( $path );
 					++$migrated;
@@ -760,6 +830,7 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( false === file_put_contents( $disabled, $content ) ) {
 			return new WP_Error( 'rf_site_functionality_snippet_data_unavailable', 'Unable to write the snippet file.' );
 		}
+		self::sync_file_perms( $disabled );
 		if ( ! $this->is_inside( $disabled ) ) {
 			unlink( $disabled );
 			return new WP_Error( 'rf_site_functionality_invalid_filename', 'Filename must be a single snippet file name.' );
@@ -797,6 +868,7 @@ class Rf_Site_Functionality_Snippet_Store {
 		if ( false === file_put_contents( $disabled, $content ) ) {
 			return new WP_Error( 'rf_site_functionality_snippet_data_unavailable', 'Unable to write the snippet file.' );
 		}
+		self::sync_file_perms( $disabled );
 		return array(
 			'filename' => $filename,
 			'status'   => 'disabled',

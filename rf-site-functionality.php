@@ -23,6 +23,9 @@
  * License URI:       http://www.gnu.org/licenses/gpl-2.0.txt
  * Text Domain:       rf-site-functionality
  * Domain Path:       /languages
+ * GitHub Plugin URI: https://github.com/Roots-and-Fruit/rf-site-functionality
+ * Primary Branch:    main
+ * Release Asset:     true
  */
 
 // If this file is called directly, abort.

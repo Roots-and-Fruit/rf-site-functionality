@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added `GitHub Plugin URI`, `Primary Branch`, and `Release Asset` headers to `rf-site-functionality.php` so sites running Git Updater automatically detect and install future GitHub release `.zip` assets.
+
+### Changed
+
+- Files written or copied into a group-writable snippet directory (`0775`) on POSIX hosts now preserve group-writable permissions (`0664` under a `0022` umask), and `Rf_Site_Functionality_Snippet_Store::ensure_dir()` matches group-writable parent directories (`0775`), so snippets created via WP-CLI or Abilities on dual-user managed hosts (such as Cloudways) remain editable in wp-admin. Directories that are not group-writable are left untouched.
+
 ### Fixed
 
 - Fixed `rf-site-functionality/migrate-snippets` (`cutover: true`) leaving stale Code Snippets rows in persistent object caches (such as Redis / Object Cache Pro) after setting `active = 0`, which could trigger `Cannot redeclare` fatals when cutting over snippets with named functions. Deactivation now invalidates both Code Snippets 4.x version-scoped cache groups and legacy `code_snippets` entries without flushing unrelated site caches.

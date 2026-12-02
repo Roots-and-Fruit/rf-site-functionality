@@ -97,7 +97,9 @@ class Rf_Site_Functionality_Snippet_Zip {
 				$zip->close();
 				return 'read';
 			}
-			file_put_contents( $target, $contents );
+			if ( false !== file_put_contents( $target, $contents ) ) {
+				Rf_Site_Functionality_Snippet_Store::sync_file_perms( $target );
+			}
 		}
 		$zip->close();
 		return true;

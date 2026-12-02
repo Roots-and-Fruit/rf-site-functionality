@@ -809,6 +809,7 @@ class Rf_Site_Functionality_Admin {
 		if ( $result === false ) {
 			wp_send_json_error( 'Unable to save file' );
 		}
+		Rf_Site_Functionality_Snippet_Store::sync_file_perms( $current_file_path );
 
 		// If this was a disabled file and validation passed, enable it
 		if ( $is_disabled ) {
@@ -891,6 +892,7 @@ class Rf_Site_Functionality_Admin {
 		if ( $result === false ) {
 			wp_send_json_error( 'Unable to create file' );
 		}
+		Rf_Site_Functionality_Snippet_Store::sync_file_perms( $disabled_path );
 
 		$response_data = array(
 			'message' => 'Snippet created successfully! (File is disabled until first save)',

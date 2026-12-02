@@ -45,6 +45,7 @@ class Rf_Site_Functionality_Snippet_Migration {
 				continue;
 			}
 			if ( copy( $path, $target ) ) {
+				Rf_Site_Functionality_Snippet_Store::sync_file_perms( $target );
 				$copied[] = $name;
 			}
 		}
@@ -145,6 +146,7 @@ class Rf_Site_Functionality_Snippet_Migration {
 				}
 				return false;
 			}
+			Rf_Site_Functionality_Snippet_Store::sync_file_perms( $target );
 			$copied[] = $name;
 		}
 		foreach ( $names as $name ) {
@@ -225,6 +227,7 @@ class Rf_Site_Functionality_Snippet_Migration {
 				}
 				return false;
 			}
+			Rf_Site_Functionality_Snippet_Store::sync_file_perms( $target );
 		}
 		foreach ( $names as $name ) {
 			if ( '.' === $name || '..' === $name ) {

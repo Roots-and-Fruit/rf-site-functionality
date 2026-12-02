@@ -211,6 +211,8 @@ function rf_site_functionality_adopt_fallback_dir( $source, $dest ) {
 			}
 			return false;
 		}
+		require_once __DIR__ . '/class-rf-site-functionality-snippet-store.php';
+		Rf_Site_Functionality_Snippet_Store::sync_file_perms( $target );
 	}
 
 	foreach ( $real_files as $entry ) {
