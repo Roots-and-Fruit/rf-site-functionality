@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Snippets can now use static `require_once` and `include_once` statements targeting WordPress core helper files under `ABSPATH . 'wp-admin/includes/...'`, `ABSPATH . 'wp-includes/...'`, or `ABSPATH . WPINC . '/...'` (with or without parentheses). Plain `include`/`require`, dynamic paths, `..` traversal, and non-core paths remain blocked.
+- On hosts that provide a writable `private_html` folder next to `public_html` (such as Cloudways) where the parent directory is not writable, Site Functionality now automatically stores snippets in `private_html/mc-snippets-<hash>` outside the web root instead of falling back to `wp-content/rf-snippets/`. Any snippets already in `wp-content/rf-snippets/` are moved forward automatically without losing files, and newly created directories preserve group-writable permissions (`0775`) when their parent directory is group-writable.
 
 ## [2.2.0] - 2026-11-23
 
