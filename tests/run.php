@@ -1056,6 +1056,37 @@ function mc_run_phase10() {
 	mc_assert( "<?php\n// old\n" === file_get_contents( $conf_content . '/rf-snippets/fedcba9876543210fedcba9876543210/dup.php' ), 'conflicting source snippet is preserved intact' );
 	mc_assert( "<?php\n// newer-longer-content\n" === file_get_contents( rf_site_functionality_private_html_snippets_dir( $conf_abs ) . '/dup.php' ), 'conflicting destination snippet is not overwritten' );
 
+	// 6. Snippet_Store::sync_file_perms() preserves group-write (0664) inside 0775 dirs and leaves 0755 dirs untouched on POSIX.
+	$perm_file = $resolved['dir'] . '/perm-check.php';
+	file_put_contents( $perm_file, "<?php\n// perm check\n" );
+	Rf_Site_Functionality_Snippet_Store::sync_file_perms( $perm_file );
+	mc_assert( is_file( $perm_file ), 'sync_file_perms preserves written file on all platforms' );
+	if ( '/' === DIRECTORY_SEPARATOR ) {
+		@chmod( $resolved['dir'], 0775 );
+		@chmod( $perm_file, 0644 );
+		Rf_Site_Functionality_Snippet_Store::sync_file_perms( $perm_file );
+		clearstatcache( true, $perm_file );
+		$synced_mode = fileperms( $perm_file ) & 0777;
+		mc_assert( 0 !== ( $synced_mode & 0020 ) && 0 === ( $synced_mode & 0002 ), 'sync_file_perms sets group-write without world-write inside 0775 dir' );
+
+		$strict_dir  = $base . '/StrictDir';
+		$strict_file = $strict_dir . '/strict.php';
+		mkdir( $strict_dir, 0755, true );
+		@chmod( $strict_dir, 0755 );
+		file_put_contents( $strict_file, "<?php\n// strict\n" );
+		@chmod( $strict_file, 0644 );
+		Rf_Site_Functionality_Snippet_Store::sync_file_perms( $strict_file );
+		clearstatcache( true, $strict_file );
+		$strict_mode = fileperms( $strict_file ) & 0777;
+		mc_assert( 0 === ( $strict_mode & 0020 ), 'sync_file_perms leaves 0644 untouched inside 0755 dir' );
+	}
+
+	// 7. Main plugin header declares Git Updater metadata matching release workflow.
+	$plugin_header = (string) file_get_contents( $plugin_dir . '/rf-site-functionality.php' );
+	mc_assert( false !== strpos( $plugin_header, 'GitHub Plugin URI: https://github.com/Roots-and-Fruit/rf-site-functionality' ), 'plugin header includes GitHub Plugin URI' );
+	mc_assert( false !== strpos( $plugin_header, 'Primary Branch:    main' ), 'plugin header includes Primary Branch: main' );
+	mc_assert( false !== strpos( $plugin_header, 'Release Asset:     true' ), 'plugin header includes Release Asset: true' );
+
 	mc_rrmdir( $base );
 	if ( $failed > 0 ) {
 		fwrite( STDERR, "{$failed} assertion(s) failed\n" );
