@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Snippets can now use static `require_once` and `include_once` statements targeting WordPress core helper files under `ABSPATH . 'wp-admin/includes/...'`, `ABSPATH . 'wp-includes/...'`, or `ABSPATH . WPINC . '/...'` (with or without parentheses). Plain `include`/`require`, dynamic paths, `..` traversal, and non-core paths remain blocked.
+
 ## [2.2.0] - 2026-11-23
 
 Site Functionality now locks down the `wp-content/rf-snippets/` fallback programmatically on Nginx, Apache, LiteSpeed, and IIS with zero server configuration.
